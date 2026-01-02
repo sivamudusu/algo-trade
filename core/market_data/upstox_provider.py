@@ -295,11 +295,22 @@ class UpstoxDataProvider(DataProvider):
         # We will use temporary hardcoded mapping for the popular stocks for testing.
         
         mapping = {
+            'NIFTY50': 'NSE_INDEX|Nifty 50',  # NIFTY50 Index
             'RELIANCE': 'NSE_EQ|INE002A01018',
             'TCS': 'NSE_EQ|INE467B01029',
             'HDFCBANK': 'NSE_EQ|INE040A01034',
             'INFY': 'NSE_EQ|INE009A01021',
             'SBIN': 'NSE_EQ|INE062A01020',
+            'ICICIBANK': 'NSE_EQ|INE090A01021',
+            'HINDUNILVR': 'NSE_EQ|INE030A01027',
+            'BHARTIARTL': 'NSE_EQ|INE397D01024',
+            'ITC': 'NSE_EQ|INE154A01025',
+            'KOTAKBANK': 'NSE_EQ|INE237A01028',
+            'ASIANPAINT': 'NSE_EQ|INE021A01026',
+            'MARUTI': 'NSE_EQ|INE585B01010',
+            'LT': 'NSE_EQ|INE018A01030',
+            'AXISBANK': 'NSE_EQ|INE238A01034',
+            'WIPRO': 'NSE_EQ|INE075A01022',
             # Add more as needed
         }
         if clean_symbol in mapping:
@@ -307,5 +318,29 @@ class UpstoxDataProvider(DataProvider):
             
         # If not in map, try constructing standard format hoping it works or user provided proper key
         return f"NSE_EQ|{clean_symbol}"
-            
-        return symbol
+
+    def get_popular_nse_stocks(self) -> List[str]:
+        """
+        Get list of popular NSE stocks and indices for testing with Upstox.
+
+        Returns:
+            List[str]: Symbols that can be resolved by Upstox provider
+        """
+        return [
+            'NIFTY50',      # NIFTY50 Index
+            'RELIANCE',     # Reliance Industries
+            'TCS',          # Tata Consultancy Services
+            'HDFCBANK',     # HDFC Bank
+            'INFY',         # Infosys
+            'SBIN',         # State Bank of India
+            'ICICIBANK',    # ICICI Bank
+            'HINDUNILVR',   # Hindustan Unilever
+            'BHARTIARTL',   # Bharti Airtel
+            'ITC',          # ITC Limited
+            'KOTAKBANK',    # Kotak Mahindra Bank
+            'ASIANPAINT',   # Asian Paints
+            'MARUTI',       # Maruti Suzuki
+            'LT',           # Larsen & Toubro
+            'AXISBANK',     # Axis Bank
+            'WIPRO',        # Wipro
+        ]

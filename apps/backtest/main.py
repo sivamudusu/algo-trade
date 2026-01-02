@@ -186,11 +186,25 @@ async def list_strategies():
     strategies = [
         {
             "name": "VWAPMeanReversionStrategy",
-            "description": "Mean reversion strategy using VWAP",
+            "description": "Original mean reversion strategy using VWAP",
             "parameters": {
                 "vwap_period": {"type": "int", "default": 20, "min": 5, "max": 50},
                 "deviation_threshold": {"type": "float", "default": 0.012, "min": 0.005, "max": 0.05},
                 "stop_loss_pct": {"type": "float", "default": 0.005, "min": 0.001, "max": 0.02}
+            }
+        },
+        {
+            "name": "ProfitOptimizedVWAPStrategy",
+            "description": "Profit-optimized VWAP mean reversion strategy with RSI and time filtering (DATA-DRIVEN)",
+            "parameters": {
+                "vwap_buy_threshold": {"type": "float", "default": 0.3, "min": 0.1, "max": 1.0},
+                "vwap_sell_threshold": {"type": "float", "default": 0.3, "min": 0.1, "max": 1.0},
+                "volume_multiplier": {"type": "float", "default": 1.3, "min": 1.0, "max": 3.0},
+                "rsi_oversold": {"type": "float", "default": 33.16, "min": 20, "max": 40},
+                "rsi_overbought": {"type": "float", "default": 66.85, "min": 60, "max": 80},
+                "profit_target_pct": {"type": "float", "default": 0.8, "min": 0.3, "max": 2.0},
+                "stop_loss_pct": {"type": "float", "default": 0.4, "min": 0.1, "max": 1.0},
+                "max_holding_periods": {"type": "int", "default": 10, "min": 5, "max": 20}
             }
         },
         {
@@ -248,10 +262,43 @@ async def create_backtest(config: BacktestConfig, background_tasks: BackgroundTa
                 detail=f"No market data available for {config.symbol} in the specified date range"
             )
 
-        # Create backtest engine
-        # Map strategy_type and parameters to the correct engine strategy
-        # For MVP we default to VWAPMeanReversionStrategy as per engine implementation
+        # Create backtest engine with strategy selection
+        from core.strategy.vwap_mean_reversion import VWAPMeanReversionStrategy
+        from core.strategy.profit_optimized_vwap_strategy import ProfitOptimizedVWAPStrategy, ProfitOptimizedConfig
+
+        strategy = None
+        if config.strategy_config.strategy_type == "VWAPMeanReversionStrategy":
+            strategy = VWAPMeanReversionStrategy()
+        elif config.strategy_config.strategy_type == "ProfitOptimizedVWAPStrategy":
+            # Create config with parameters from request
+            strategy_config = ProfitOptimizedConfig()
+            params = config.strategy_config.parameters
+
+            # Update config with provided parameters
+            if 'vwap_buy_threshold' in params:
+                strategy_config.vwap_buy_threshold = float(params['vwap_buy_threshold'])
+            if 'vwap_sell_threshold' in params:
+                strategy_config.vwap_sell_threshold = float(params['vwap_sell_threshold'])
+            if 'volume_multiplier' in params:
+                strategy_config.volume_multiplier = float(params['volume_multiplier'])
+            if 'rsi_oversold' in params:
+                strategy_config.rsi_oversold = float(params['rsi_oversold'])
+            if 'rsi_overbought' in params:
+                strategy_config.rsi_overbought = float(params['rsi_overbought'])
+            if 'profit_target_pct' in params:
+                strategy_config.profit_target_pct = float(params['profit_target_pct'])
+            if 'stop_loss_pct' in params:
+                strategy_config.stop_loss_pct = float(params['stop_loss_pct'])
+            if 'max_holding_periods' in params:
+                strategy_config.max_holding_periods = int(params['max_holding_periods'])
+
+            strategy = ProfitOptimizedVWAPStrategy(config=strategy_config)
+        else:
+            # Default to profit-optimized strategy
+            strategy = ProfitOptimizedVWAPStrategy()
+
         engine = BacktestEngine(
+            strategy=strategy,
             symbol=config.symbol,
             start_date=config.start_date.isoformat(),
             end_date=config.end_date.isoformat(),

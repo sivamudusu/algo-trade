@@ -20,6 +20,7 @@ class SignalType(str, Enum):
     """Signal type enumeration."""
     NO_SIGNAL = "NO_SIGNAL"
     ENTRY_LONG = "ENTRY_LONG"
+    ENTRY_SHORT = "ENTRY_SHORT"
     EXIT_TARGET = "EXIT_TARGET"
     EXIT_STOP_LOSS = "EXIT_STOP_LOSS"
     EXIT_TIME = "EXIT_TIME"

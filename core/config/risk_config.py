@@ -117,7 +117,8 @@ class RiskConfig:
         self,
         capital: Decimal,
         entry_price: Decimal,
-        stop_loss_price: Decimal
+        stop_loss_price: Decimal,
+        side: str = "LONG"
     ) -> Tuple[int, Decimal]:
         """
         Calculate position size based on risk parameters.
@@ -133,11 +134,14 @@ class RiskConfig:
         if entry_price <= 0 or stop_loss_price <= 0 or capital <= 0:
             raise ValueError("All prices and capital must be positive")
 
-        if stop_loss_price >= entry_price:
-            raise ValueError("Stop loss must be below entry price for long positions")
-
-        # Calculate risk per share
-        risk_per_share = entry_price - stop_loss_price
+        if side == "LONG":
+            if stop_loss_price >= entry_price:
+                raise ValueError("Stop loss must be below entry price for long positions")
+            risk_per_share = entry_price - stop_loss_price
+        else:  # SHORT
+            if stop_loss_price <= entry_price:
+                raise ValueError("Stop loss must be above entry price for short positions")
+            risk_per_share = stop_loss_price - entry_price
 
         # Calculate maximum risk amount
         max_risk_amount = capital * Decimal(str(self.risk_per_trade_percentage))

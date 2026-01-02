@@ -11,8 +11,10 @@ This module contains the core strategy logic for the algorithmic trading MVP:
 
 from .vwap_mean_reversion import VWAPMeanReversionStrategy
 from .signal_generator import SignalGenerator
+from .profit_optimized_vwap_strategy import ProfitOptimizedVWAPStrategy
 
 __all__ = [
     "VWAPMeanReversionStrategy",
     "SignalGenerator",
+    "ProfitOptimizedVWAPStrategy"
 ]

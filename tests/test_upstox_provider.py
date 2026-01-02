@@ -90,12 +90,83 @@ class TestUpstoxDataProvider:
 
     def test_instrument_resolution(self, upstox_provider):
         """Test symbol to instrument key mapping."""
-        # Known symbol
+        # Known equity symbols
         assert upstox_provider._resolve_instrument_key("RELIANCE") == "NSE_EQ|INE002A01018"
         assert upstox_provider._resolve_instrument_key("RELIANCE.NS") == "NSE_EQ|INE002A01018"
-        
+        assert upstox_provider._resolve_instrument_key("TCS") == "NSE_EQ|INE467B01029"
+        assert upstox_provider._resolve_instrument_key("HDFCBANK") == "NSE_EQ|INE040A01034"
+
+        # Index symbol
+        assert upstox_provider._resolve_instrument_key("NIFTY50") == "NSE_INDEX|Nifty 50"
+
         # Unknown symbol - falls back to NSE_EQ|{SYMBOL}
         assert upstox_provider._resolve_instrument_key("UNKNOWN") == "NSE_EQ|UNKNOWN"
-        
+
         # Direct key
         assert upstox_provider._resolve_instrument_key("NSE_EQ|12345") == "NSE_EQ|12345"
+
+    def test_nifty50_historical_data(self, upstox_provider):
+        """Test NIFTY50 index historical data fetch."""
+        # Mock API response for NIFTY50
+        mock_response = Mock()
+        mock_response.status = "success"
+        mock_response.data.candles = [
+            ["2023-11-20T09:15:00+05:30", 18000, 18100, 17950, 18050, 0, 0],
+            ["2023-11-20T09:30:00+05:30", 18050, 18150, 18000, 18120, 0, 0]
+        ]
+        upstox_provider.history_api.get_historical_candle_data1.return_value = mock_response
+
+        df = upstox_provider.get_historical_data(
+            symbol="NIFTY50",
+            start_date=datetime(2023, 11, 20),
+            end_date=datetime(2023, 11, 21),
+            interval="30m"
+        )
+
+        assert not df.empty
+        assert len(df) == 2
+        assert df.iloc[0]['symbol'] == 'NIFTY50'
+        assert df.iloc[0]['open'] == 18000.0
+        assert df.iloc[1]['close'] == 18120.0
+
+        # Verify correct instrument key for NIFTY50
+        upstox_provider.history_api.get_historical_candle_data1.assert_called_with(
+            instrument_key='NSE_INDEX|Nifty 50',
+            interval='30minute',
+            to_date='2023-11-21',
+            from_date='2023-11-20',
+            api_version='2.0'
+        )
+
+    def test_get_popular_nse_stocks(self, upstox_provider):
+        """Test getting list of popular NSE stocks."""
+        symbols = upstox_provider.get_popular_nse_stocks()
+
+        assert isinstance(symbols, list)
+        assert len(symbols) > 0
+        assert 'NIFTY50' in symbols
+        assert 'RELIANCE' in symbols
+        assert 'TCS' in symbols
+        assert 'HDFCBANK' in symbols
+
+        # Verify all symbols can be resolved
+        for symbol in symbols:
+            instrument_key = upstox_provider._resolve_instrument_key(symbol)
+            assert instrument_key is not None
+            assert '|' in instrument_key  # Should have exchange|instrument format
+
+    def test_multiple_symbols_resolution(self, upstox_provider):
+        """Test resolution of multiple symbols for comprehensive testing."""
+        test_symbols = ['NIFTY50', 'RELIANCE', 'TCS', 'HDFCBANK', 'INFY']
+
+        expected_mappings = {
+            'NIFTY50': 'NSE_INDEX|Nifty 50',
+            'RELIANCE': 'NSE_EQ|INE002A01018',
+            'TCS': 'NSE_EQ|INE467B01029',
+            'HDFCBANK': 'NSE_EQ|INE040A01034',
+            'INFY': 'NSE_EQ|INE009A01021'
+        }
+
+        for symbol, expected_key in expected_mappings.items():
+            actual_key = upstox_provider._resolve_instrument_key(symbol)
+            assert actual_key == expected_key, f"Symbol {symbol} mapping failed"

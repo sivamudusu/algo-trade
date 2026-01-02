@@ -21,6 +21,7 @@ from typing import Dict, List, Optional, Tuple, Any
 import pandas as pd
 
 from core.strategy.vwap_mean_reversion import VWAPMeanReversionStrategy
+from core.strategy.profit_optimized_vwap_strategy import ProfitOptimizedVWAPStrategy, ProfitOptimizedConfig
 from core.strategy.signal_generator import SignalType
 from core.risk.risk_manager import RiskManager
 from core.market_data.market_data_service import MarketDataService
@@ -48,7 +49,7 @@ class BacktestEngine:
 
     def __init__(
         self,
-        strategy: Optional[VWAPMeanReversionStrategy] = None,
+        strategy: Optional[ProfitOptimizedVWAPStrategy] = None,
         initial_capital: Decimal = Decimal('100000.00'),
         symbol: str = "RELIANCE.NS",
         start_date: Optional[str] = None,
@@ -69,7 +70,8 @@ class BacktestEngine:
             costs_config: Cost configuration override
         """
         # Core components
-        self.strategy = strategy or VWAPMeanReversionStrategy()
+        profitOptimizedConfig = ProfitOptimizedConfig()
+        self.strategy = strategy or VWAPMeanReversionStrategy(profitOptimizedConfig=profitOptimizedConfig)
         self.initial_capital = initial_capital
         self.symbol = symbol
         self.timeframe = timeframe
@@ -103,8 +105,8 @@ class BacktestEngine:
             'backtest_info': {}
         }
 
-        # Activate strategy for backtesting
-        self.strategy.activate_strategy()
+        # Strategy warmup tracking
+        self.warmup_candles_count = 0
         
         logger.info(f"BacktestEngine initialized: {symbol} from {self.start_date} to {self.end_date}")
 
@@ -150,11 +152,24 @@ class BacktestEngine:
         """Load and validate historical market data for backtesting."""
         logger.info(f"Loading historical data for {self.symbol}")
 
+        # Convert string dates to datetime if necessary
+        start_dt = self.start_date
+        end_dt = self.end_date
+        
+        if isinstance(start_dt, str):
+            start_dt = datetime.fromisoformat(start_dt.replace('Z', '+00:00'))
+        if isinstance(end_dt, str):
+            # If it's just a date string like YYYY-MM-DD, add time for full day coverage
+            if len(end_dt) == 10:
+                end_dt = datetime.fromisoformat(end_dt).replace(hour=23, minute=59, second=59)
+            else:
+                end_dt = datetime.fromisoformat(end_dt.replace('Z', '+00:00'))
+
         # Fetch historical data
         self.backtest_data = self.market_data_service.get_historical_data(
             symbol=self.symbol,
-            start_date=self.start_date,
-            end_date=self.end_date,
+            start_date=start_dt,
+            end_date=end_dt,
             interval=self.timeframe
         )
 
@@ -197,14 +212,55 @@ class BacktestEngine:
         if not result['success']:
             raise RuntimeError(f"Failed to start risk manager: {result['message']}")
 
+        # CRITICAL: Warm up strategy indicators and activate strategy
+        self._warmup_and_activate_strategy()
+
         logger.info("Backtest state initialized successfully")
+
+    def _warmup_and_activate_strategy(self) -> None:
+        """Warm up strategy indicators and activate strategy before backtesting."""
+        warmup_candles = min(25, len(self.backtest_data))
+
+        logger.info(f"Warming up strategy with first {warmup_candles} candles...")
+
+        # Warm up indicators with first N candles
+        for i in range(warmup_candles):
+            row = self.backtest_data.iloc[i]
+            market_data = self._create_market_data_from_row(row)
+
+            # Process through strategy but don't trade yet
+            self.strategy.process_market_data(market_data)
+
+            if (i + 1) % 5 == 0:
+                logger.debug(f"Warmup progress: {i + 1}/{warmup_candles}")
+
+        # Attempt to activate strategy after warmup
+        logger.info("Attempting to activate strategy after warmup...")
+        activation_result = self.strategy.activate_strategy()
+
+        if activation_result['success']:
+            logger.info(f"✅ Strategy activated successfully: {activation_result['message']}")
+        else:
+            logger.warning(f"⚠️  Strategy activation failed: {activation_result['message']}")
+            logger.warning("Continuing backtest anyway - signals may not be generated")
+
+        # Mark warmup candles as processed (they won't be included in main simulation)
+        self.warmup_candles_count = warmup_candles
 
     def _execute_simulation_loop(self) -> None:
         """Execute the main candle-by-candle simulation loop."""
         current_date = None
         processed_candles = 0
 
+        # Skip warmup candles in main simulation
+        start_index = getattr(self, 'warmup_candles_count', 0)
+
+        logger.info(f"Starting main simulation from candle {start_index} (skipping {start_index} warmup candles)")
+
         for index, row in self.backtest_data.iterrows():
+            # Skip warmup candles
+            if index < start_index:
+                continue
             try:
                 # Create MarketData object for current candle
                 candle_data = self._create_market_data_from_row(row)
@@ -330,14 +386,30 @@ class BacktestEngine:
     def _process_strategy_signal(self, strategy_result: Dict, market_data: MarketData) -> None:
         """Process trading signals from strategy."""
         signal = strategy_result.get('signal', {})
-        signal_type = signal.get('signal_type')
 
-        if signal_type == SignalType.ENTRY_LONG:
-            self._process_entry_signal(signal, market_data)
+        # Handle both Signal object and dictionary formats
+        if hasattr(signal, 'signal_type'):
+            # New Signal object format (from profit-optimized strategy)
+            signal_type_value = signal.signal_type
+        else:
+            # Old dictionary format
+            signal_type_value = signal.get('signal_type')
+
+        if signal_type_value in ["BUY", SignalType.ENTRY_LONG]:
+            signal_type = SignalType.ENTRY_LONG
+        elif signal_type_value in ["SELL", SignalType.ENTRY_SHORT]:
+            signal_type = SignalType.ENTRY_SHORT
+        elif hasattr(signal_type_value, 'value'):
+            signal_type = signal_type_value
+        else:
+            signal_type = signal_type_value
+
+        if signal_type in [SignalType.ENTRY_LONG, SignalType.ENTRY_SHORT]:
+            self._process_entry_signal(signal, market_data, signal_type)
         elif signal_type in [SignalType.EXIT_TARGET, SignalType.EXIT_STOP_LOSS, SignalType.EXIT_TIME]:
             self._process_exit_signal(signal, market_data)
 
-    def _process_entry_signal(self, signal: Dict, market_data: MarketData) -> None:
+    def _process_entry_signal(self, signal, market_data: MarketData, signal_type: SignalType) -> None:
         """Process entry signal for new position."""
         # Skip if we already have an open position
         if self.state_manager.has_open_position():
@@ -345,16 +417,28 @@ class BacktestEngine:
             return
 
         try:
-            # Extract signal parameters
-            entry_price = Decimal(str(signal['entry_price']))
-            stop_loss_price = Decimal(str(signal['stop_loss_price']))
-            confidence = signal.get('confidence', 0.5)
+            # Handle both Signal object and dictionary formats
+            if hasattr(signal, 'signal_type'):
+                # New Signal object format - extract values from current_conditions
+                conditions = signal.current_conditions
+                entry_price = Decimal(str(conditions.get('price', market_data.close)))
+                stop_loss_price = Decimal(str(conditions.get('stop_loss', float(market_data.close) * 0.995)))
+                confidence = signal.confidence
+            else:
+                # Old dictionary format
+                entry_price = Decimal(str(signal['entry_price']))
+                stop_loss_price = Decimal(str(signal['stop_loss_price']))
+                confidence = signal.get('confidence', 0.5)
+
+            # Determine trade side
+            side = "LONG" if signal_type == SignalType.ENTRY_LONG else "SHORT"
 
             # Calculate optimal position size
             quantity, risk_amount, sizing_details = self.risk_manager.calculate_optimal_position_size(
                 entry_price=entry_price,
                 stop_loss_price=stop_loss_price,
-                available_capital=self.state_manager.get_current_capital()
+                available_capital=self.state_manager.get_current_capital(),
+                side=side
             )
 
             # Validate trade with risk manager
@@ -362,7 +446,8 @@ class BacktestEngine:
                 entry_price=entry_price,
                 quantity=quantity,
                 stop_loss_price=stop_loss_price,
-                symbol=self.symbol
+                symbol=self.symbol,
+                side=side
             )
 
             if not approved:
@@ -373,9 +458,11 @@ class BacktestEngine:
             entry_order = {
                 'type': 'ENTRY',
                 'symbol': self.symbol,
+                'side': "LONG" if signal_type == SignalType.ENTRY_LONG else "SHORT",
                 'quantity': quantity,
                 'price': entry_price,
                 'stop_loss': stop_loss_price,
+                'profit_target': Decimal(str(conditions.get('profit_target', 0))) if hasattr(signal, 'current_conditions') else Decimal('0'),
                 'timestamp': market_data.timestamp,
                 'signal_confidence': confidence,
                 'risk_amount': risk_amount
@@ -389,7 +476,7 @@ class BacktestEngine:
         except Exception as e:
             logger.error(f"Error processing entry signal: {e}")
 
-    def _process_exit_signal(self, signal: Dict, market_data: MarketData) -> None:
+    def _process_exit_signal(self, signal, market_data: MarketData) -> None:
         """Process exit signal for open position."""
         if not self.state_manager.has_open_position():
             logger.debug("Exit signal ignored - no open position")
@@ -399,20 +486,48 @@ class BacktestEngine:
             # Get current position
             current_position = self.state_manager.get_current_position()
 
+            # Handle both Signal object and dictionary formats
+            # Extract exit parameters robustly
+            if isinstance(signal, dict):
+                # Check both top-level and current_conditions
+                exit_price_val = signal.get('exit_price') or signal.get('current_conditions', {}).get('exit_price')
+                reason = signal.get('reason') or signal.get('current_conditions', {}).get('reason')
+                
+                if not reason:
+                    reason = str(signal.get('signal_type', 'strategy_exit'))
+            else:
+                # Signal object format
+                exit_price_val = getattr(signal, 'exit_price', None)
+                if not exit_price_val and hasattr(signal, 'current_conditions'):
+                    exit_price_val = signal.current_conditions.get('exit_price')
+                
+                reason = getattr(signal, 'reason', None)
+                if not reason and hasattr(signal, 'current_conditions'):
+                    reason = signal.current_conditions.get('reason')
+                
+                if not reason:
+                    reason = str(getattr(signal, 'signal_type', 'strategy_exit'))
+
+            # Fallback to current market price if exit price not provided
+            if exit_price_val is None:
+                exit_price_val = market_data.close
+            
+            exit_price = Decimal(str(exit_price_val))
+
             # Create exit order
             exit_order = {
                 'type': 'EXIT',
                 'symbol': self.symbol,
                 'quantity': current_position['quantity'],
-                'price': Decimal(str(signal['exit_price'])),
-                'reason': signal.get('reason', 'strategy_signal'),
+                'price': Decimal(str(exit_price)),
+                'reason': reason,
                 'timestamp': market_data.timestamp
             }
 
             # Execute exit order
             self._queue_order_for_execution(exit_order)
 
-            logger.info(f"Exit order queued: {current_position['quantity']} shares at {signal['exit_price']}, reason: {signal.get('reason')}")
+            logger.info(f"Exit order queued: {current_position['quantity']} shares at {exit_price}, reason: {reason}")
 
         except Exception as e:
             logger.error(f"Error processing exit signal: {e}")
@@ -462,6 +577,32 @@ class BacktestEngine:
         if execution_result['executed']:
             # Record trade execution
             trade_result = self._record_trade_execution(execution_result)
+
+            # Update strategy if it supports position tracking
+            if order['type'] == 'ENTRY':
+                if hasattr(self.strategy, 'open_position'):
+                    side = "LONG" if order.get('signal_type') == SignalType.ENTRY_LONG or order.get('side') == 'LONG' else "SHORT"
+                    # Try to get side from other sources if not in order
+                    if 'side' not in order and hasattr(order, 'get'):
+                         # Check conditions or other fields
+                         pass
+                    
+                    self.strategy.open_position(
+                        symbol=self.symbol,
+                        quantity=execution_result['quantity'],
+                        price=float(execution_result['fill_price']),
+                        side=order.get('side', 'LONG'),
+                        stop_loss=float(order.get('stop_loss', 0)),
+                        profit_target=float(order.get('profit_target', 0)),
+                        timestamp=market_data.timestamp
+                    )
+            elif order['type'] == 'EXIT':
+                if hasattr(self.strategy, 'close_position'):
+                    self.strategy.close_position(
+                        symbol=self.symbol,
+                        price=float(execution_result['fill_price']),
+                        timestamp=market_data.timestamp
+                    )
 
             # Update risk manager
             self.risk_manager.register_trade_execution(trade_result, trading_date=market_data.timestamp.date())

@@ -9,6 +9,10 @@ import uvicorn
 import logging
 import sys
 import os
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
 
 # Add the project root to Python path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -25,6 +29,10 @@ def main():
     )
 
     logger = logging.getLogger(__name__)
+
+    # Debug: Print environment variables
+    logger.info(f"🔧 DATA_PROVIDER: {os.getenv('DATA_PROVIDER', 'NOT_SET')}")
+    logger.info(f"🔧 UPSTOX_ACCESS_TOKEN: {'SET' if os.getenv('UPSTOX_ACCESS_TOKEN') else 'NOT_SET'}")
 
     try:
         # Initialize database

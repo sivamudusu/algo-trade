@@ -17,6 +17,7 @@ import {
 
 interface PaperTradingPanelProps {
   apiStatus: string;
+  selectedSymbol?: string;
 }
 
 interface Session {
@@ -29,12 +30,12 @@ interface Session {
   created_at: string;
 }
 
-export function PaperTradingPanel({ apiStatus }: PaperTradingPanelProps) {
+export function PaperTradingPanel({ apiStatus, selectedSymbol = "NIFTY50" }: PaperTradingPanelProps) {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(false);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newSession, setNewSession] = useState({
-    symbol: "RELIANCE.NS",
+    symbol: selectedSymbol,
     initial_capital: 100000,
     strategy_type: "VWAPMeanReversionStrategy",
     session_name: ""
@@ -45,6 +46,14 @@ export function PaperTradingPanel({ apiStatus }: PaperTradingPanelProps) {
       fetchSessions();
     }
   }, [apiStatus]);
+
+  // Update symbol when selectedSymbol changes
+  useEffect(() => {
+    setNewSession(prev => ({
+      ...prev,
+      symbol: selectedSymbol
+    }));
+  }, [selectedSymbol]);
 
   const fetchSessions = async () => {
     try {

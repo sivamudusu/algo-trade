@@ -184,7 +184,7 @@ class PaperTradingEngine:
             try:
                 # Calculate backfill range (e.g., 5 days)
                 end_backfill = datetime.now()
-                start_backfill = end_backfill - timedelta(days=365)
+                start_backfill = end_backfill - timedelta(days=30)
                 
                 logger.info(f"Backfilling historical data for {self.trading_symbol}...")
                 self.market_data_service.fetch_and_store_historical_data(

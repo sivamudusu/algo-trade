@@ -232,9 +232,12 @@ class VWAPMeanReversionStrategy:
                 'errors': risk_validation['errors']
             }
 
-        # Validate indicators readiness (warning only)
+        # Validate indicators readiness
         if not self.indicator_manager.is_ready_for_signals():
-            logger.info("Strategy activated in warmup mode - waiting for indicators to be ready")
+            return {
+                'success': False,
+                'message': 'Strategy not ready - indicators not ready (insufficient data)'
+            }
 
         self._is_active = True
         self._daily_stats['strategy_start_time'] = datetime.now()

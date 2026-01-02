@@ -105,7 +105,8 @@ class RiskManager:
 
                 if existing_summary:
                     self._daily_summary = existing_summary
-                    logger.info(f"Resuming trading day with existing risk summary: {existing_summary}")
+                    self._daily_summary.trading_enabled = True  # Ensure trading is enabled
+                    logger.info(f"Resuming trading day with existing risk summary (trading enabled): {existing_summary}")
                 else:
                     # Create new daily summary
                     self._daily_summary = DailyRiskSummary(
@@ -119,6 +120,7 @@ class RiskManager:
                         realized_pnl=Decimal("0"),
                         unrealized_pnl=Decimal("0"),
                         total_pnl=Decimal("0"),
+                        trading_enabled=True,
                         daily_limit_breached=False,
                         last_updated=datetime.now()
                     )
@@ -171,7 +173,8 @@ class RiskManager:
         entry_price: Decimal,
         quantity: int,
         stop_loss_price: Decimal,
-        symbol: str
+        symbol: str,
+        side: str = "LONG"
     ) -> Tuple[bool, str, Optional[Dict]]:
         """
         Validate if a new trade can be executed.
@@ -198,16 +201,22 @@ class RiskManager:
             return False, "Daily risk summary not initialized", None
 
         try:
-            # Calculate trade risk
+            # Calculate trade value
             position_value = entry_price * quantity
-            max_loss = (entry_price - stop_loss_price) * quantity
+
+            # Calculate trade risk based on side
+            if side == "LONG":
+                max_loss = (entry_price - stop_loss_price) * quantity
+                if stop_loss_price >= entry_price:
+                    return False, "Stop loss must be below entry price for long positions", None
+            else:  # SHORT
+                max_loss = (stop_loss_price - entry_price) * quantity
+                if stop_loss_price <= entry_price:
+                    return False, "Stop loss must be above entry price for short positions", None
 
             # Validate trade parameters
             if entry_price <= 0 or quantity <= 0 or stop_loss_price <= 0:
                 return False, "Invalid trade parameters (negative or zero values)", None
-
-            if stop_loss_price >= entry_price:
-                return False, "Stop loss must be below entry price for long positions", None
 
             # Use the daily summary's comprehensive validation
             can_trade, reason = self._daily_summary.can_take_new_position(max_loss)
@@ -251,7 +260,8 @@ class RiskManager:
         self,
         entry_price: Decimal,
         stop_loss_price: Decimal,
-        available_capital: Optional[Decimal] = None
+        available_capital: Optional[Decimal] = None,
+        side: str = "LONG"
     ) -> Tuple[int, Decimal, Dict]:
         """
         Calculate the optimal position size based on risk parameters.
@@ -273,20 +283,26 @@ class RiskManager:
             quantity, risk_amount = self.risk_config.calculate_position_size(
                 capital=capital,
                 entry_price=entry_price,
-                stop_loss_price=stop_loss_price
+                stop_loss_price=stop_loss_price,
+                side=side
             )
 
             # Additional validation against daily limits
             max_allowed_risk = self._daily_summary.max_position_size
             if risk_amount > max_allowed_risk:
                 # Adjust quantity to fit within limits
-                risk_per_share = entry_price - stop_loss_price
+                if side == "LONG":
+                    risk_per_share = entry_price - stop_loss_price
+                else:
+                    risk_per_share = stop_loss_price - entry_price
+                
                 quantity = int(max_allowed_risk / risk_per_share)
                 risk_amount = Decimal(quantity) * risk_per_share
 
             calculation_details = {
                 'method': 'fixed_risk',
-                'risk_per_share': float(entry_price - stop_loss_price),
+                'side': side,
+                'risk_per_share': float(entry_price - stop_loss_price if side == "LONG" else stop_loss_price - entry_price),
                 'max_risk_amount': float(max_allowed_risk),
                 'calculated_quantity': quantity,
                 'actual_risk_amount': float(risk_amount),

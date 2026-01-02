@@ -21,6 +21,7 @@ import {
 
 interface BacktestingPanelProps {
   apiStatus: string;
+  selectedSymbol?: string;
 }
 
 interface BacktestResult {
@@ -38,20 +39,22 @@ interface BacktestResult {
   created_at: string;
 }
 
-export function BacktestingPanel({ apiStatus }: BacktestingPanelProps) {
+export function BacktestingPanel({ apiStatus, selectedSymbol = "NIFTY50" }: BacktestingPanelProps) {
   const [backtests, setBacktests] = useState<BacktestResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [selectedBacktestId, setSelectedBacktestId] = useState<string | null>(null);
   const [detailedResult, setDetailedResult] = useState<any>(null);
-  const [strategies, setStrategies] = useState([]);
+  const [strategies, setStrategies] = useState<any[]>([]);
+  const [selectedStrategy, setSelectedStrategy] = useState<any>(null);
+  const [strategyParameters, setStrategyParameters] = useState<any>({});
   const [newBacktest, setNewBacktest] = useState({
     name: "",
-    symbol: "RELIANCE.NS",
-    start_date: "2024-01-01",
-    end_date: "2024-12-31",
+    symbol: selectedSymbol,
+    start_date: "2025-01-01",
+    end_date: "2025-12-31",
     initial_capital: 100000,
-    strategy_type: "VWAPMeanReversionStrategy"
+    strategy_type: "ProfitOptimizedVWAPStrategy"
   });
 
   useEffect(() => {
@@ -60,6 +63,14 @@ export function BacktestingPanel({ apiStatus }: BacktestingPanelProps) {
       fetchStrategies();
     }
   }, [apiStatus]);
+
+  // Update symbol when selectedSymbol changes
+  useEffect(() => {
+    setNewBacktest(prev => ({
+      ...prev,
+      symbol: selectedSymbol
+    }));
+  }, [selectedSymbol]);
 
   const fetchBacktests = async () => {
     try {
@@ -79,10 +90,44 @@ export function BacktestingPanel({ apiStatus }: BacktestingPanelProps) {
       if (response.ok) {
         const data = await response.json();
         setStrategies(data);
+
+        // Set default strategy if available
+        if (data.length > 0) {
+          const defaultStrategy = data.find((s: any) => s.name === "ProfitOptimizedVWAPStrategy") || data[0];
+          setSelectedStrategy(defaultStrategy);
+          setNewBacktest(prev => ({ ...prev, strategy_type: defaultStrategy.name }));
+          initializeStrategyParameters(defaultStrategy);
+        }
       }
     } catch (error) {
       console.error("Failed to fetch strategies:", error);
     }
+  };
+
+  const handleStrategyChange = (strategyName: string) => {
+    const strategy = strategies.find(s => s.name === strategyName);
+    if (strategy) {
+      setSelectedStrategy(strategy);
+      setNewBacktest(prev => ({ ...prev, strategy_type: strategyName }));
+      initializeStrategyParameters(strategy);
+    }
+  };
+
+  const initializeStrategyParameters = (strategy: any) => {
+    if (!strategy?.parameters) return;
+
+    const defaultParams: any = {};
+    Object.entries(strategy.parameters).forEach(([key, param]: [string, any]) => {
+      defaultParams[key] = param.default;
+    });
+    setStrategyParameters(defaultParams);
+  };
+
+  const updateStrategyParameter = (paramName: string, value: any) => {
+    setStrategyParameters(prev => ({
+      ...prev,
+      [paramName]: value
+    }));
   };
 
   const fetchBacktestResults = async (backtestId: string) => {
@@ -107,7 +152,7 @@ export function BacktestingPanel({ apiStatus }: BacktestingPanelProps) {
         ...newBacktest,
         strategy_config: {
           strategy_type: newBacktest.strategy_type,
-          parameters: {}
+          parameters: strategyParameters
         }
       };
 
@@ -123,12 +168,13 @@ export function BacktestingPanel({ apiStatus }: BacktestingPanelProps) {
         setShowCreateForm(false);
         setNewBacktest({
           name: "",
-          symbol: "RELIANCE.NS",
-          start_date: "2024-01-01",
-          end_date: "2024-12-31",
+          symbol: selectedSymbol,
+          start_date: "2025-01-01",
+          end_date: "2025-12-31",
           initial_capital: 100000,
-          strategy_type: "VWAPMeanReversionStrategy"
+          strategy_type: "ProfitOptimizedVWAPStrategy"
         });
+        setStrategyParameters({});
         fetchBacktests(); // Refresh list to get proper state
       }
     } catch (error) {
@@ -286,14 +332,73 @@ export function BacktestingPanel({ apiStatus }: BacktestingPanelProps) {
                     <select
                       className="w-full h-10 p-2 border rounded-md bg-white text-sm"
                       value={newBacktest.strategy_type}
-                      onChange={(e) => setNewBacktest({ ...newBacktest, strategy_type: e.target.value })}
+                      onChange={(e) => handleStrategyChange(e.target.value)}
                     >
-                      <option value="VWAPMeanReversionStrategy">VWAP Mean Reversion</option>
-                      <option value="SimpleMovingAverageStrategy">SMA Crossover</option>
-                      <option value="RSIStrategy">RSI Momentum</option>
+                      {strategies.map((strategy) => (
+                        <option key={strategy.name} value={strategy.name}>
+                          {strategy.description || strategy.name}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
+
+                {/* Strategy Parameters */}
+                {selectedStrategy && Object.keys(selectedStrategy.parameters || {}).length > 0 && (
+                  <div className="mt-6 pt-4 border-t border-blue-200">
+                    <h4 className="text-sm font-bold mb-3 text-blue-900">Strategy Parameters</h4>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {Object.entries(selectedStrategy.parameters).map(([paramName, paramConfig]: [string, any]) => (
+                        <div key={paramName} className="space-y-1">
+                          <label className="text-xs font-bold uppercase text-gray-500">
+                            {paramName.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
+                          </label>
+                          {paramConfig.type === 'int' ? (
+                            <Input
+                              type="number"
+                              step="1"
+                              min={paramConfig.min}
+                              max={paramConfig.max}
+                              value={strategyParameters[paramName] || paramConfig.default}
+                              onChange={(e) => updateStrategyParameter(paramName, parseInt(e.target.value))}
+                              className="bg-white text-sm"
+                              placeholder={paramConfig.default?.toString()}
+                            />
+                          ) : (
+                            <Input
+                              type="number"
+                              step="0.01"
+                              min={paramConfig.min}
+                              max={paramConfig.max}
+                              value={strategyParameters[paramName] || paramConfig.default}
+                              onChange={(e) => updateStrategyParameter(paramName, parseFloat(e.target.value))}
+                              className="bg-white text-sm"
+                              placeholder={paramConfig.default?.toString()}
+                            />
+                          )}
+                          <p className="text-xs text-gray-400">
+                            Default: {paramConfig.default} {paramConfig.min !== undefined && paramConfig.max !== undefined &&
+                            `(${paramConfig.min}-${paramConfig.max})`}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Strategy Info */}
+                    {selectedStrategy.name === "ProfitOptimizedVWAPStrategy" && (
+                      <div className="mt-4 p-3 bg-gradient-to-r from-green-50 to-blue-50 border border-green-200 rounded-lg">
+                        <div className="flex items-center space-x-2 mb-1">
+                          <TrendingUp className="h-4 w-4 text-green-600" />
+                          <span className="text-xs font-bold text-green-800 uppercase tracking-wide">Data-Optimized Strategy</span>
+                        </div>
+                        <p className="text-xs text-green-700">
+                          Optimized from 18,537 data points • 2.29 signals/day • 2:1 reward ratio
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="flex justify-end space-x-2 mt-6">
                   <Button variant="outline" onClick={() => setShowCreateForm(false)}>Cancel</Button>
                   <Button onClick={createBacktest} disabled={loading} className="bg-blue-600 hover:bg-blue-700">Start Simulation</Button>
@@ -324,10 +429,20 @@ export function BacktestingPanel({ apiStatus }: BacktestingPanelProps) {
                         >
                           {bt.status}
                         </Badge>
+                        {bt.strategy_type === 'ProfitOptimizedVWAPStrategy' && (
+                          <Badge className="bg-gradient-to-r from-green-100 to-blue-100 text-green-800 border-green-200 text-xs">
+                            🚀 Optimized
+                          </Badge>
+                        )}
                       </div>
                       <div className="flex items-center space-x-4 mt-2 text-xs text-gray-500 font-medium tracking-tight">
                         <span className="flex items-center uppercase"><DollarSign className="h-3 w-3 mr-0.5" />{bt.symbol}</span>
                         <span className="flex items-center uppercase"><Calendar className="h-3 w-3 mr-0.5" />{bt.start_date} to {bt.end_date}</span>
+                        <span className="flex items-center uppercase text-blue-600"><Target className="h-3 w-3 mr-0.5" />
+                          {bt.strategy_type === 'ProfitOptimizedVWAPStrategy' ? 'Profit-Opt VWAP' :
+                           bt.strategy_type === 'VWAPMeanReversionStrategy' ? 'Original VWAP' :
+                           bt.strategy_type.replace('Strategy', '')}
+                        </span>
                       </div>
                     </div>
 

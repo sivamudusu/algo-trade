@@ -116,6 +116,66 @@ def sample_market_data():
 
 
 @pytest.fixture
+def test_symbols():
+    """Get list of symbols for comprehensive testing."""
+    return [
+        'NIFTY50',      # Index for market overview
+        'RELIANCE',     # Large cap
+        'TCS',          # IT sector
+        'HDFCBANK',     # Banking sector
+        'INFY'          # IT sector
+    ]
+
+
+@pytest.fixture
+def multi_symbol_market_data(test_symbols):
+    """Generate sample market data for multiple symbols."""
+    base_time = datetime(2024, 1, 15, 9, 30)  # 9:30 AM
+    all_data = []
+
+    # Different base prices for different symbols
+    base_prices = {
+        'NIFTY50': Decimal("18000.00"),    # Index level
+        'RELIANCE': Decimal("2500.00"),     # High-priced stock
+        'TCS': Decimal("3500.00"),          # High-priced stock
+        'HDFCBANK': Decimal("1500.00"),     # Mid-priced stock
+        'INFY': Decimal("1400.00")          # Mid-priced stock
+    }
+
+    for symbol in test_symbols:
+        base_price = base_prices.get(symbol, Decimal("1000.00"))
+
+        for i in range(10):  # 10 candles of 5-minute data per symbol
+            timestamp = base_time + timedelta(minutes=5 * i)
+
+            # Create realistic OHLCV data with different volatility per symbol
+            price_variation = Decimal(str(i * 2))
+            if symbol == 'NIFTY50':
+                price_variation = Decimal(str(i * 50))  # Index moves more
+            elif symbol in ['RELIANCE', 'TCS']:
+                price_variation = Decimal(str(i * 5))   # Large caps less volatile
+
+            open_price = base_price + price_variation
+            high_price = open_price + Decimal("5.00")
+            low_price = open_price - Decimal("3.00")
+            close_price = open_price + Decimal("2.00")
+            volume = 10000 + i * 1000
+
+            all_data.append({
+                'timestamp': timestamp,
+                'symbol': symbol,
+                'timeframe': '5m',
+                'open': open_price,
+                'high': high_price,
+                'low': low_price,
+                'close': close_price,
+                'volume': volume
+            })
+
+    return pd.DataFrame(all_data)
+
+
+@pytest.fixture
 def sample_market_data_invalid():
     """Generate invalid market data for testing validation."""
     base_time = datetime(2024, 1, 15, 9, 30)

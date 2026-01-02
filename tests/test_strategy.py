@@ -468,3 +468,54 @@ class TestStrategyIntegration:
         if last_result['daily_stats']['indicators_ready']:
             assert 'vwap' in last_result['indicators']
             assert 'volume_sma' in last_result['indicators']
+
+    def test_strategy_with_multiple_symbols(self, multi_symbol_market_data, test_symbols):
+        """Test strategy with multiple symbols including NIFTY50."""
+        results_by_symbol = {}
+
+        for symbol in test_symbols:
+            # Create separate strategy instance for each symbol
+            strategy = VWAPMeanReversionStrategy(volume_sma_period=3)
+
+            # Filter data for this symbol
+            symbol_data = multi_symbol_market_data[multi_symbol_market_data['symbol'] == symbol]
+
+            symbol_results = []
+            for _, row in symbol_data.iterrows():
+                market_data = MarketData(
+                    symbol=row['symbol'],
+                    timestamp=row['timestamp'],
+                    timeframe=row['timeframe'],
+                    open=row['open'],
+                    high=row['high'],
+                    low=row['low'],
+                    close=row['close'],
+                    volume=row['volume']
+                )
+
+                result = strategy.process_market_data(market_data)
+                symbol_results.append(result)
+
+            results_by_symbol[symbol] = symbol_results
+
+        # Verify all symbols processed successfully
+        assert len(results_by_symbol) == len(test_symbols)
+
+        # Check that NIFTY50 is included
+        assert 'NIFTY50' in results_by_symbol
+
+        # Verify each symbol's results
+        for symbol, results in results_by_symbol.items():
+            assert len(results) == 10  # 10 data points per symbol
+
+            # Last result should have some meaningful data
+            last_result = results[-1]
+            assert last_result['symbol'] == symbol
+            assert 'indicators' in last_result
+            assert 'signal' in last_result
+
+            # NIFTY50 should work like other symbols
+            if symbol == 'NIFTY50':
+                assert last_result['symbol'] == 'NIFTY50'
+                # Index data should be processed same as equity data
+                assert 'vwap' in last_result['indicators']
