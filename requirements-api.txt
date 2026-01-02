@@ -1,0 +1,27 @@
+# FastAPI Backend Requirements
+# Core web framework
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+
+# Database and ORM (already in main requirements)
+# sqlalchemy==2.0.23
+# alembic==1.13.0
+
+# Data validation and serialization
+pydantic==2.5.0
+
+# WebSocket support
+websockets==12.0
+
+# CORS middleware for frontend integration
+# (included with FastAPI)
+
+# Development tools
+python-multipart==0.0.6  # For form data handling
+python-jose[cryptography]==3.3.0  # For JWT tokens if needed
+
+# Async support
+aiofiles==23.2.1  # For async file operations
+
+# Optional: API documentation enhancement
+fastapi-versioning==0.10.0

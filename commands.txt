@@ -1,0 +1,76 @@
+Based on your request to minimize token usage, here are the exact commands you need to run:
+
+  1. Python Backend Setup
+
+  # Create and activate virtual environment
+  python -m venv venv
+  source venv/bin/activate  # On Windows: venv\Scripts\activate
+
+  # Install core dependencies
+  pip install fastapi uvicorn sqlalchemy psycopg2-binary pandas numpy pytest python-multipart python-dotenv yfinance requests aiohttp
+
+  # Install development dependencies
+  pip install pytest-asyncio pytest-cov black flake8 mypy
+
+  2. Database Setup (Choose One)
+
+  Option A: SQLite (Recommended for Development)
+  # No setup needed - will create automatically
+  mkdir -p data
+
+  Option B: PostgreSQL (Production-like)
+  # Using Docker (easiest)
+  docker run --name algo-trade-db -e POSTGRES_PASSWORD=algopass -d -p 5432:5432 postgres
+
+  # Create database
+  docker exec -it algo-trade-db createdb -U postgres algo_trade_dev
+
+  3. Frontend Setup
+
+  # Create Next.js project in ui directory
+  cd ui
+  npx create-next-app@latest dashboard --typescript --tailwind --app-router --use-npm --eslint
+
+  cd dashboard
+
+  # Install additional dependencies
+  npm install @radix-ui/react-icons lucide-react class-variance-authority clsx tailwind-merge
+
+  # Setup shadcn/ui
+  npx shadcn-ui@latest init
+  npx shadcn-ui@latest add button card input table badge alert chart tooltip dialog sheet
+
+  4. Environment Configuration
+
+  # Return to project root
+  cd ../../
+
+  # Create .env file
+  cat > .env << 'EOF'
+  # Database
+  DATABASE_URL=sqlite:///./data/algo_trade.db
+
+  # Risk Settings (Hard Limits)
+  MAX_POSITION_SIZE=0.005
+  MAX_DAILY_LOSS=0.01
+  MAX_TRADES_PER_DAY=3
+
+  # Trading Hours (IST)
+  TRADING_START=09:30
+  TRADING_END=15:30
+  SQUARE_OFF_TIME=15:20
+
+  # Market Data
+  YAHOO_FINANCE_ENABLED=true
+  EOF
+
+  5. Verify Setup
+
+  # Test Python environment
+  python -c "import fastapi, sqlalchemy, pandas; print('✅ Python dependencies OK')"
+
+  # Test Node.js environment
+  cd ui/dashboard && npm --version && echo "✅ Node.js OK" && cd ../../
+
+  # Check folder structure
+  ls -la  # Should show: apps, core, config, data, db, ui, tests directories

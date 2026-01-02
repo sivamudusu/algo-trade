@@ -1,0 +1,9 @@
+alogenv/
+__pycache__/
+*.pyc
+.env
+.pytest_cache/
+node_modules/
+.next/
+data/*.db
+*.log

@@ -1,0 +1,148 @@
+# System Architecture
+
+## 1. Class Diagram
+
+This diagram illustrates the core components of the Paper Trading Engine and their relationships.
+
+```mermaid
+classDiagram
+    class PaperTradingSession {
+        +start()
+        +stop()
+        +get_state()
+    }
+
+    class PaperTradingEngine {
+        -symbol: str
+        -initial_capital: float
+        +start_session()
+        +stop_session()
+        -_market_data_loop()
+        -_generate_signal()
+        -_execute_trade()
+    }
+
+    class PaperBroker {
+        -cash: float
+        -positions: dict
+        +place_order(order)
+        +get_portfolio_value()
+        +reset()
+    }
+
+    class MarketDataService {
+        +save_realtime_tick()
+        +fetch_and_store_historical_data()
+    }
+
+    class SignalGenerator {
+        +process_market_data()
+        +generate_entry_signal()
+        +generate_exit_signal()
+    }
+
+    class RealTimePortfolioTracker {
+        +update_realtime_pnl()
+        +add_position()
+        +close_position()
+    }
+
+    class DataProvider {
+        <<interface>>
+        +get_current_quote()
+        +get_historical_data()
+    }
+
+    PaperTradingSession "1" *-- "1" PaperTradingEngine : manages
+    PaperTradingEngine "1" *-- "1" PaperBroker : executes on
+    PaperTradingEngine "1" *-- "1" MarketDataService : uses
+    PaperTradingEngine "1" *-- "1" SignalGenerator : uses
+    PaperTradingEngine "1" *-- "1" RealTimePortfolioTracker : updates
+    MarketDataService ..> DataProvider : fetches from
+```
+
+## 2. Entity-Relationship (ER) Diagram
+
+This diagram details the database schema and relationships between different entities used for persistent storage.
+
+```mermaid
+erDiagram
+    POSITIONS ||--o{ ORDERS : "has"
+    POSITIONS ||--o{ TRADES : "results_in"
+    ORDERS ||--o{ TRADES : "part_of"
+    
+    POSITIONS {
+        int id PK
+        string symbol
+        string side
+        int quantity
+        decimal entry_price
+        decimal current_price
+        decimal unrealized_pnl
+        string status
+        datetime opened_at
+        datetime closed_at
+    }
+
+    ORDERS {
+        int id PK
+        int position_id FK
+        string client_order_id
+        string symbol
+        string side
+        string order_type
+        int quantity
+        decimal price
+        string status
+        bool risk_approved
+    }
+
+    TRADES {
+        int id PK
+        int position_id FK
+        int entry_order_id FK
+        int exit_order_id FK
+        decimal entry_price
+        decimal exit_price
+        decimal net_pnl
+        decimal pnl_percentage
+        string trade_result
+    }
+
+    MARKET_DATA {
+        int id PK
+        string symbol
+        datetime timestamp
+        string timeframe
+        decimal open
+        decimal high
+        decimal low
+        decimal close
+        bigint volume
+    }
+
+    INDICATORS {
+        int id PK
+        string symbol
+        datetime timestamp
+        decimal vwap
+        decimal price_deviation_pct
+    }
+
+    DAILY_RISK_SUMMARY {
+        int id PK
+        date trading_date
+        int trades_taken
+        decimal total_pnl
+        decimal daily_loss_limit
+        bool daily_limit_breached
+    }
+
+    RISK_EVENTS {
+        int id PK
+        string event_type
+        string severity
+        string message
+        datetime created_at
+    }
+```
